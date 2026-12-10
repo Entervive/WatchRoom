@@ -72,7 +72,7 @@ fn main() {
     let shared_notice = Arc::new(Mutex::new(boot_notice));
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
-    let proxy: EventLoopProxy<UserEvent> = event_loop.proxy();
+    let proxy: EventLoopProxy<UserEvent> = event_loop.create_proxy();
 
     let window = WindowBuilder::new()
         .with_title("WatchRoom")
@@ -146,7 +146,7 @@ fn main() {
             let html = ui_shell::render_settings_page(&cfg, notice.as_deref());
             Response::builder()
                 .header("Content-Type", "text/html; charset=utf-8")
-                .body(html.into_bytes().into())
+                .body(std::borrow::Cow::Owned(html.into_bytes()))
                 .unwrap()
         })
         .with_ipc_handler(move |request| {
