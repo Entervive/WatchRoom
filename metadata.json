@@ -1,0 +1,6 @@
+{
+  "name": "WatchRoom",
+  "description": "Real-time collaborative YouTube watch party with synchronized playback, shared queue, and live room chat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

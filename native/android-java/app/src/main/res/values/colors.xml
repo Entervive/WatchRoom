@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="wr_canvas">#0B0D10</color>
+    <color name="wr_header">#0F1217</color>
+    <color name="wr_panel">#13161C</color>
+    <color name="wr_elevated">#191D25</color>
+    <color name="wr_border">#222731</color>
+    <color name="wr_accent">#E11D48</color>
+    <color name="wr_accent_dark">#BE123C</color>
+    <color name="wr_text_primary">#F1F5F9</color>
+    <color name="wr_text_muted">#9BA3B0</color>
+    <color name="wr_text_dim">#6B7280</color>
+    <color name="wr_amber">#FBBF24</color>
+    <color name="wr_emerald">#34D399</color>
+    <color name="wr_rose">#FB7185</color>
+</resources>

@@ -1,0 +1,25 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+Thumbs.db
+*.log
+*.tsbuildinfo
+.env*
+!.env.example
+.aistudio/
+.playwright-cli/
+
+# Native build outputs
+native/desktop-rust/target/
+native/android-java/.gradle/
+native/android-java/local.properties
+native/android-java/app/build/
+native/apple-swift/.build/
+native/apple-swift/WatchRoom.xcodeproj/
+native/apple-swift/Payload/
+*.ipa
+dist-artifacts/
+release-assets/
+

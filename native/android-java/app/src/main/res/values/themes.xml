@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.WatchRoom" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/wr_accent</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="android:windowBackground">@color/wr_canvas</item>
+        <item name="android:statusBarColor">@color/wr_header</item>
+        <item name="android:navigationBarColor">@color/wr_canvas</item>
+    </style>
+</resources>

@@ -1,0 +1,224 @@
+name: Build & Release WatchRoom Apps
+
+on:
+  push:
+    branches: [main, master]
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web-and-server:
+    name: Web & Server Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run lint
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build production web bundle
+        run: npm run build
+
+  android-apk:
+    name: Build Android (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Run unit tests & build Debug APK
+        working-directory: native/android-java
+        run: gradle testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Stage APK artifact
+        run: |
+          mkdir -p dist-artifacts
+          cp native/android-java/app/build/outputs/apk/debug/app-debug.apk dist-artifacts/WatchRoom-android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatchRoom-Android-APK
+          path: dist-artifacts/WatchRoom-android.apk
+
+  desktop-linux:
+    name: Build Linux Desktop (Rust)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GTK & WebKitGTK dev libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev libxdo-dev pkg-config
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/desktop-rust
+
+      - name: Run Rust unit tests & build release binary
+        working-directory: native/desktop-rust
+        run: |
+          cargo test
+          cargo build --release
+
+      - name: Package Linux binary
+        run: |
+          mkdir -p dist-artifacts/linux-staging
+          cp native/desktop-rust/target/release/watchroom-desktop dist-artifacts/linux-staging/watchroom-desktop
+          tar -czf dist-artifacts/WatchRoom-linux-x86_64.tar.gz -C dist-artifacts/linux-staging watchroom-desktop
+
+      - name: Upload Linux binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatchRoom-Linux-x86_64
+          path: dist-artifacts/WatchRoom-linux-x86_64.tar.gz
+
+  desktop-windows:
+    name: Build Windows Desktop (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/desktop-rust
+
+      - name: Run Rust unit tests & build release .exe
+        working-directory: native/desktop-rust
+        run: |
+          cargo test
+          cargo build --release
+
+      - name: Package Windows executable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-artifacts | Out-Null
+          Copy-Item native/desktop-rust/target/release/watchroom-desktop.exe dist-artifacts/WatchRoom-windows-x86_64.exe
+          Compress-Archive -Path dist-artifacts/WatchRoom-windows-x86_64.exe -DestinationPath dist-artifacts/WatchRoom-windows-x86_64.zip -Force
+
+      - name: Upload Windows executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatchRoom-Windows-x86_64
+          path: |
+            dist-artifacts/WatchRoom-windows-x86_64.exe
+            dist-artifacts/WatchRoom-windows-x86_64.zip
+
+  apple-macos-ios:
+    name: Build macOS (.app) & iOS (.ipa)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Swift unit tests
+        working-directory: native/apple-swift
+        run: swift test
+
+      - name: Install XcodeGen & generate WatchRoom.xcodeproj
+        working-directory: native/apple-swift
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build macOS .app bundle
+        working-directory: native/apple-swift
+        run: |
+          xcodebuild -project WatchRoom.xcodeproj \
+            -scheme WatchRoom-macOS \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Build unsigned iOS .app & package .ipa
+        working-directory: native/apple-swift
+        run: |
+          xcodebuild -project WatchRoom.xcodeproj \
+            -scheme WatchRoom-iOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/WatchRoom.app Payload/WatchRoom.app
+          zip -r -y WatchRoom-iOS-unsigned.ipa Payload
+
+      - name: Stage Apple artifacts
+        run: |
+          mkdir -p dist-artifacts
+          ditto -c -k --sequesterRsrc --keepParent native/apple-swift/build/Build/Products/Release/WatchRoom.app dist-artifacts/WatchRoom-macOS.app.zip
+          cp native/apple-swift/WatchRoom-iOS-unsigned.ipa dist-artifacts/WatchRoom-iOS-unsigned.ipa
+
+      - name: Upload Apple artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatchRoom-Apple-Builds
+          path: |
+            dist-artifacts/WatchRoom-macOS.app.zip
+            dist-artifacts/WatchRoom-iOS-unsigned.ipa
+
+  release:
+    name: Publish GitHub Release
+    needs: [web-and-server, android-apk, desktop-linux, desktop-windows, apple-macos-ios]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*

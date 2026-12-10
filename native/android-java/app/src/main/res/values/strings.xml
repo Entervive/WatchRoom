@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WatchRoom</string>
+    <string name="search_hint">Search YouTube or paste a video link...</string>
+    <string name="ready_title">Ready to watch together</string>
+    <string name="ready_subtitle">Search YouTube or paste a video link above to load a video for everyone.</string>
+    <string name="copy_invite">Share</string>
+    <string name="server_settings">Server Settings</string>
+</resources>
