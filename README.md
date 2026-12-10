@@ -54,13 +54,13 @@ See [`native/README.md`](native/README.md) for local build instructions.
 
 The workflow at `.github/workflows/build-and-release.yml` automatically builds and tests every platform:
 
-- **On every push / PR to `main` or `master`**: Runs server tests + web build and uploads downloadable artifacts (`WatchRoom-android.apk`, `WatchRoom-linux-x86_64.tar.gz`, `WatchRoom-windows-x86_64.exe`, `WatchRoom-macOS.app.zip`, and `WatchRoom-iOS-unsigned.ipa`) in the **Actions** tab.
+- **On every push to `main` / `master`**: Runs all platform builds and publishes/updates a rolling **`latest`** pre-release on the **Releases** page with `WatchRoom-android.apk`, `WatchRoom-linux-x86_64.tar.gz`, `WatchRoom-windows-x86_64.exe`, `WatchRoom-macOS.app.zip`, and `WatchRoom-iOS-unsigned.ipa`.
 - **On pushing a version tag**:
   ```bash
   git tag v1.0.0
   git push origin v1.0.0
   ```
-  Automatically creates a **GitHub Release** with all compiled installers attached.
+  Creates a permanent versioned **GitHub Release** with all compiled installers attached.
 
 ---
 

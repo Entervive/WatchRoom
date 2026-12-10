@@ -75,5 +75,5 @@ The repository includes `.github/workflows/build-and-release.yml`, which automat
 - `WatchRoom-windows-x86_64.exe` & `.zip` (Windows + Cargo)
 - `WatchRoom-macOS.app.zip` & `WatchRoom-iOS-unsigned.ipa` (macOS + XcodeGen + Xcode)
 
-Every push or pull request to `main`/`master` uploads downloadable artifacts under the GitHub **Actions** tab. Pushing a version tag (for example, `git tag v1.0.0 && git push origin v1.0.0`) automatically publishes a **GitHub Release** with all installers attached.
+Every push to `main`/`master` uploads workflow artifacts and updates the rolling **`latest`** pre-release on the GitHub **Releases** page. Pushing a version tag (for example, `git tag v1.0.0 && git push origin v1.0.0`) creates a permanent versioned **GitHub Release** with all installers attached.
 
