@@ -54,7 +54,8 @@ See [`native/README.md`](native/README.md) for local build instructions.
 
 The workflow at `.github/workflows/build-and-release.yml` automatically builds and tests every platform:
 
-- **On every push to `main` / `master`**: Runs all platform builds and publishes/updates a rolling **`latest`** pre-release on the **Releases** page with `WatchRoom-android.apk`, `WatchRoom-linux-x86_64.tar.gz`, `WatchRoom-windows-x86_64.exe`, `WatchRoom-macOS.app.zip`, and `WatchRoom-iOS-unsigned.ipa`.
+- **On every push to `main` / `master`**: Runs all platform builds and publishes/updates a rolling **`latest`** pre-release on the **Releases** page with `WatchRoom-android.apk`, `WatchRoom-linux-x86_64.tar.gz`, `WatchRoom-windows-x86_64.exe`, a signed or clearly marked unsigned macOS app, and `WatchRoom-iOS-unsigned.ipa`.
+- **macOS downloads**: The app is signed and notarized when the Apple signing secrets are configured; otherwise the release labels it `WatchRoom-macOS-unsigned.app.zip`, which macOS Gatekeeper may block. See [`native/README.md`](native/README.md#macos-release-signing) for setup.
 - **On pushing a version tag**:
   ```bash
   git tag v1.0.0

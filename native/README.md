@@ -73,7 +73,27 @@ The repository includes `.github/workflows/build-and-release.yml`, which automat
 - `WatchRoom-android.apk` (Ubuntu + Gradle 8.7 + JDK 17)
 - `WatchRoom-linux-x86_64.tar.gz` (Ubuntu + Cargo)
 - `WatchRoom-windows-x86_64.exe` & `.zip` (Windows + Cargo)
-- `WatchRoom-macOS.app.zip` & `WatchRoom-iOS-unsigned.ipa` (macOS + XcodeGen + Xcode)
+- `WatchRoom-macOS.app.zip` (signed when secrets are configured; otherwise `WatchRoom-macOS-unsigned.app.zip`) and `WatchRoom-iOS-unsigned.ipa` (macOS + XcodeGen + Xcode)
 
 Every push to `main`/`master` uploads workflow artifacts and updates the rolling **`latest`** pre-release on the GitHub **Releases** page. Pushing a version tag (for example, `git tag v1.0.0 && git push origin v1.0.0`) creates a permanent versioned **GitHub Release** with all installers attached.
+
+### macOS release signing
+
+The macOS app must be signed with a **Developer ID Application** certificate and notarized for Gatekeeper to accept it normally after download. Configure all five as repository Actions secrets (`Settings` → `Secrets and variables` → `Actions`):
+
+- `APPLE_CERTIFICATE_BASE64`: Base64-encoded `.p12` export containing the Developer ID Application certificate and private key.
+- `APPLE_CERTIFICATE_PASSWORD`: Password used when exporting that `.p12`.
+- `APPLE_ID`: Apple ID used for notarization.
+- `APPLE_APP_SPECIFIC_PASSWORD`: App-specific password for that Apple ID (not the account password).
+- `APPLE_TEAM_ID`: Apple Developer team ID.
+
+For example, encode the exported certificate on macOS with `base64 -i DeveloperID.p12 | tr -d '\n'` and save the output directly as the `APPLE_CERTIFICATE_BASE64` secret. The workflow imports the certificate into a temporary keychain, signs with hardened runtime, notarizes, staples Apple's ticket, then packages the app. If none of these secrets are set, CI instead publishes `WatchRoom-macOS-unsigned.app.zip` and warns that Gatekeeper may block it; a partially configured set fails the build rather than silently publishing an unsigned app.
+
+Public distribution with a Developer ID certificate and notarization generally requires paid Apple Developer Program membership. If you choose to run an unsigned build, only bypass Gatekeeper if you trust the download. After extracting `WatchRoom.app` and moving it to `/Applications`, remove only its quarantine attribute with:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/WatchRoom.app"
+```
+
+This does not sign or notarize the app; it removes macOS's downloaded-file quarantine marker and bypasses that Gatekeeper check. Prefer the signed and notarized build when available.
 

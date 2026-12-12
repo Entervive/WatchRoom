@@ -164,14 +164,101 @@ jobs:
 
       - name: Build macOS .app bundle
         working-directory: native/apple-swift
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          xcodebuild -project WatchRoom.xcodeproj \
-            -scheme WatchRoom-macOS \
-            -configuration Release \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGN_IDENTITY="" \
-            build
+          set -euo pipefail
+          app_path="build/Build/Products/Release/WatchRoom.app"
+          signing_values=(
+            "$APPLE_CERTIFICATE_BASE64"
+            "$APPLE_CERTIFICATE_PASSWORD"
+            "$APPLE_ID"
+            "$APPLE_APP_SPECIFIC_PASSWORD"
+            "$APPLE_TEAM_ID"
+          )
+          configured_values=0
+          for value in "${signing_values[@]}"; do
+            if [[ -n "$value" ]]; then
+              configured_values=$((configured_values + 1))
+            fi
+          done
+
+          if [[ "$configured_values" -eq "${#signing_values[@]}" ]]; then
+            keychain_path="$RUNNER_TEMP/watchroom-signing.keychain-db"
+            keychain_password="$(openssl rand -hex 24)"
+            certificate_path="$RUNNER_TEMP/watchroom-signing-certificate.p12"
+            echo "::add-mask::$keychain_password"
+            trap 'security delete-keychain "$keychain_path" >/dev/null 2>&1 || true; rm -f "$certificate_path"' EXIT
+
+            security create-keychain -p "$keychain_password" "$keychain_path"
+            security set-keychain-settings -lut 21600 "$keychain_path"
+            security unlock-keychain -p "$keychain_password" "$keychain_path"
+            printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 -D > "$certificate_path"
+            security import "$certificate_path" \
+              -k "$keychain_path" \
+              -P "$APPLE_CERTIFICATE_PASSWORD" \
+              -T /usr/bin/codesign \
+              -T /usr/bin/security
+            security set-key-partition-list \
+              -S apple-tool:,apple: \
+              -k "$keychain_password" \
+              "$keychain_path" >/dev/null
+            security list-keychains -d user -s \
+              "$keychain_path" \
+              "$HOME/Library/Keychains/login.keychain-db"
+
+            signing_identity="$(security find-identity -v -p codesigning "$keychain_path" | awk '/Developer ID Application/ { print $2; exit }')"
+            if [[ -z "$signing_identity" ]]; then
+              echo "::error::The imported certificate does not contain a Developer ID Application signing identity."
+              exit 1
+            fi
+
+            xcodebuild -project WatchRoom.xcodeproj \
+              -scheme WatchRoom-macOS \
+              -configuration Release \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=YES \
+              CODE_SIGNING_REQUIRED=YES \
+              CODE_SIGN_STYLE=Manual \
+              CODE_SIGN_IDENTITY="$signing_identity" \
+              DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+              ENABLE_HARDENED_RUNTIME=YES \
+              build
+
+            codesign --verify --deep --strict --verbose=2 "$app_path"
+            ditto -c -k --sequesterRsrc --keepParent \
+              "$app_path" "$RUNNER_TEMP/WatchRoom-macOS-notarization.zip"
+            xcrun notarytool submit "$RUNNER_TEMP/WatchRoom-macOS-notarization.zip" \
+              --apple-id "$APPLE_ID" \
+              --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+              --team-id "$APPLE_TEAM_ID" \
+              --wait
+            xcrun stapler staple "$app_path"
+            xcrun stapler validate "$app_path"
+            mkdir -p "$GITHUB_WORKSPACE/dist-artifacts"
+            ditto -c -k --sequesterRsrc --keepParent \
+              "$app_path" "$GITHUB_WORKSPACE/dist-artifacts/WatchRoom-macOS.app.zip"
+          elif [[ "$configured_values" -eq 0 ]]; then
+            xcodebuild -project WatchRoom.xcodeproj \
+              -scheme WatchRoom-macOS \
+              -configuration Release \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGN_IDENTITY="" \
+              build
+
+            mkdir -p "$GITHUB_WORKSPACE/dist-artifacts"
+            ditto -c -k --sequesterRsrc --keepParent \
+              "$app_path" "$GITHUB_WORKSPACE/dist-artifacts/WatchRoom-macOS-unsigned.app.zip"
+            echo "::warning::Apple signing secrets are not configured. The macOS artifact is unsigned and Gatekeeper may block it."
+          else
+            echo "::error::Configure all five Apple signing secrets or remove all of them."
+            exit 1
+          fi
 
       - name: Build unsigned iOS .app & package .ipa
         working-directory: native/apple-swift
@@ -192,7 +279,6 @@ jobs:
       - name: Stage Apple artifacts
         run: |
           mkdir -p dist-artifacts
-          ditto -c -k --sequesterRsrc --keepParent native/apple-swift/build/Build/Products/Release/WatchRoom.app dist-artifacts/WatchRoom-macOS.app.zip
           cp native/apple-swift/WatchRoom-iOS-unsigned.ipa dist-artifacts/WatchRoom-iOS-unsigned.ipa
 
       - name: Upload Apple artifacts
@@ -200,7 +286,7 @@ jobs:
         with:
           name: WatchRoom-Apple-Builds
           path: |
-            dist-artifacts/WatchRoom-macOS.app.zip
+            dist-artifacts/WatchRoom-macOS*.app.zip
             dist-artifacts/WatchRoom-iOS-unsigned.ipa
 
   release:
