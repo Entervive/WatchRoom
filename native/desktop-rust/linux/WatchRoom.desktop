@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=WatchRoom
+Comment=Synchronized YouTube watch parties with shared queue and live chat
+Exec=watchroom-desktop
+Icon=watchroom
+Terminal=false
+Type=Application
+Categories=AudioVideo;Video;Network;
+StartupNotify=true
+StartupWMClass=watchroom-desktop

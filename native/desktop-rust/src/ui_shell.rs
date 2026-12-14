@@ -1,5 +1,96 @@
 use crate::config::{AppConfig, DEFAULT_LIVE_SERVER_URL};
 
+pub fn render_boot_page(cfg: &AppConfig) -> String {
+    format!(
+        r##"<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WatchRoom — Connecting</title>
+  <style>
+    :root {{ color-scheme: dark; }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0B0D10;
+      color: #F1F5F9;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }}
+    .panel {{
+      width: 100%;
+      max-width: 440px;
+      background: #13161C;
+      border: 1px solid #222731;
+      border-radius: 14px;
+      padding: 28px 24px;
+      text-align: center;
+    }}
+    .spinner {{
+      width: 34px;
+      height: 34px;
+      margin: 0 auto 16px;
+      border-radius: 999px;
+      border: 3px solid #222731;
+      border-top-color: #E11D48;
+      animation: spin 0.8s linear infinite;
+    }}
+    @keyframes spin {{
+      to {{ transform: rotate(360deg); }}
+    }}
+    h1 {{
+      margin: 0 0 8px;
+      font-size: 19px;
+      font-weight: 700;
+      color: #FFFFFF;
+    }}
+    p {{
+      margin: 0 0 18px;
+      font-size: 13px;
+      color: #9BA3B0;
+      word-break: break-all;
+      line-height: 1.5;
+    }}
+    button {{
+      height: 36px;
+      border-radius: 8px;
+      border: 1px solid #262C37;
+      background: #191D25;
+      color: #F1F5F9;
+      padding: 0 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }}
+    button:hover {{ background: #222834; }}
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <div class="spinner" aria-hidden="true"></div>
+    <h1>Connecting to WatchRoom</h1>
+    <p>{server_url} · #{room_id}</p>
+    <button type="button" onclick="openSettings()">Server &amp; Room Settings</button>
+  </main>
+  <script>
+    function openSettings() {{
+      if (window.ipc && typeof window.ipc.postMessage === "function") {{
+        window.ipc.postMessage(JSON.stringify({{ action: "open_settings" }}));
+      }}
+    }}
+  </script>
+</body>
+</html>"##,
+        server_url = escape_html(&cfg.server_url),
+        room_id = escape_html(&cfg.last_room_id),
+    )
+}
+
 pub fn render_settings_page(cfg: &AppConfig, initial_notice: Option<&str>) -> String {
     let notice_html = match initial_notice {
         Some(msg) if !msg.trim().is_empty() => format!(

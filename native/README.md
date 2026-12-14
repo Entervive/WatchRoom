@@ -62,6 +62,7 @@ Every client also includes an in-app **Server Settings** screen to test `/api/he
   cargo build --release
   ```
   The compiled desktop binary will be created at `target/release/watchroom-desktop` (Linux) or `target/release/watchroom-desktop.exe` (Windows).
+- **Linux Prebuilt Packages**: Install `WatchRoom-linux-amd64.deb` (`sudo apt install ./WatchRoom-linux-amd64.deb`) on Debian/Ubuntu/Mint, or extract `WatchRoom-linux-x86_64.tar.gz` and run `./watchroom.sh` (or `./install.sh` to add WatchRoom with its icon to your app menu).
 - Use **WatchRoom -> Server & Room Settings...** or press **`Ctrl+,`** (or `Cmd+,`) to test `/api/health`, set a custom server URL override, switch rooms, or reset to the default live server.
 
 ---
@@ -71,7 +72,7 @@ Every client also includes an in-app **Server Settings** screen to test `/api/he
 The repository includes `.github/workflows/build-and-release.yml`, which automatically runs tests and builds:
 
 - `WatchRoom-android.apk` (Ubuntu + Gradle 8.7 + JDK 17)
-- `WatchRoom-linux-x86_64.tar.gz` (Ubuntu + Cargo)
+- `WatchRoom-linux-amd64.deb` & `WatchRoom-linux-x86_64.tar.gz` (Ubuntu 22.04 + Cargo)
 - `WatchRoom-windows-x86_64.exe` & `.zip` (Windows + Cargo)
 - `WatchRoom-macOS.app.zip` (signed when secrets are configured; otherwise `WatchRoom-macOS-unsigned.app.zip`) and `WatchRoom-iOS-unsigned.ipa` (macOS + XcodeGen + Xcode)
 

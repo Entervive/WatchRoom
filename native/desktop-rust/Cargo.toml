@@ -3,13 +3,18 @@ name = "watchroom-desktop"
 version = "1.0.0"
 edition = "2021"
 description = "Native Windows and Linux desktop client for WatchRoom synchronized YouTube watch parties."
+build = "build.rs"
 
 [dependencies]
 dirs = "5.0"
 muda = "0.15"
+png = "0.17"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tao = "0.30"
 url = "2.5"
 wry = "0.47"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

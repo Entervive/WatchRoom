@@ -14,17 +14,19 @@ use config::{
 use health::{probe_server_health, HealthResult};
 use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
-    window::WindowBuilder,
+    window::{Icon, WindowBuilder},
 };
 use wry::{http::Response, WebViewBuilder};
 
 #[derive(Debug)]
 enum UserEvent {
+    BootHealthChecked(HealthResult),
     OpenSettings(Option<String>),
     ReloadRoom,
     ResetDefaultServer,
@@ -51,35 +53,61 @@ window.addEventListener('keydown', function(ev) {
 });
 "#;
 
-fn main() {
-    let initial_config = load_config();
-    let shared_config = Arc::new(Mutex::new(initial_config.clone()));
+#[cfg(target_os = "linux")]
+fn configure_linux_runtime() {
+    // Prevent common WebKitGTK 2.42+ DMA-BUF / GBM Wayland Error 71 & EGL startup crashes.
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+    if std::path::Path::new("/dev/nvidia0").exists()
+        && std::env::var_os("__NV_DISABLE_EXPLICIT_SYNC").is_none()
+    {
+        std::env::set_var("__NV_DISABLE_EXPLICIT_SYNC", "1");
+    }
+    if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        eprintln!(
+            "WatchRoom Desktop error: neither DISPLAY nor WAYLAND_DISPLAY is set. Please launch inside an X11 or Wayland desktop session."
+        );
+        std::process::exit(1);
+    }
+}
 
-    let initial_health = probe_server_health(&initial_config.server_url);
-    let initial_url = if initial_health.ok {
-        build_room_url(&initial_config.server_url, &initial_config.last_room_id)
-    } else {
-        "watchroom://localhost/settings?offline=1".to_string()
-    };
-    let boot_notice = if initial_health.ok {
-        None
-    } else {
-        Some(format!(
-            "Could not reach {} ({}). Update your server URL or retry.",
-            initial_config.server_url, initial_health.message
-        ))
-    };
-    let shared_notice = Arc::new(Mutex::new(boot_notice));
+fn load_app_icon() -> Option<Icon> {
+    const ICON_BYTES: &[u8] = include_bytes!("../assets/icon.png");
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(ICON_BYTES));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).ok()?;
+    if info.color_type != png::ColorType::Rgba {
+        return None;
+    }
+    buf.truncate(info.buffer_size());
+    Icon::from_rgba(buf, info.width, info.height).ok()
+}
+
+fn main() {
+    #[cfg(target_os = "linux")]
+    configure_linux_runtime();
+
+    let initial_config = load_config();
+    let boot_server_url = initial_config.server_url.clone();
+    let shared_config = Arc::new(Mutex::new(initial_config));
+    let shared_notice = Arc::new(Mutex::new(None::<String>));
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy: EventLoopProxy<UserEvent> = event_loop.create_proxy();
 
     let window = WindowBuilder::new()
         .with_title("WatchRoom")
+        .with_window_icon(load_app_icon())
         .with_inner_size(LogicalSize::new(1360.0, 860.0))
         .with_min_inner_size(LogicalSize::new(760.0, 560.0))
         .build(&event_loop)
-        .expect("Failed to create WatchRoom window");
+        .unwrap_or_else(|err| {
+            eprintln!("Failed to create WatchRoom window: {err}");
+            std::process::exit(1);
+        });
 
     // Native OS Menu Bar (Windows & Linux)
     let menu = Menu::new();
@@ -114,7 +142,9 @@ fn main() {
     #[cfg(target_os = "linux")]
     {
         use tao::platform::unix::WindowExtUnix;
-        let _ = menu.init_for_gtk_window(window.gtk_window(), window.default_vbox());
+        if let Err(err) = menu.init_for_gtk_window(window.gtk_window(), window.default_vbox()) {
+            eprintln!("WatchRoom warning: failed to attach GTK menu bar: {err}");
+        }
     }
 
     let menu_proxy = proxy.clone();
@@ -137,17 +167,22 @@ fn main() {
     let builder = WebViewBuilder::new()
         .with_autoplay(true)
         .with_initialization_script(INIT_SHORTCUT_JS)
-        .with_custom_protocol("watchroom".into(), move |_webview_id, _request| {
+        .with_custom_protocol("watchroom".into(), move |_webview_id, request| {
             let cfg = protocol_config
                 .lock()
                 .map(|g| g.clone())
                 .unwrap_or_default();
-            let notice = protocol_notice.lock().ok().and_then(|g| g.clone());
-            let html = ui_shell::render_settings_page(&cfg, notice.as_deref());
+            let path = request.uri().path();
+            let html = if path == "/boot" {
+                ui_shell::render_boot_page(&cfg)
+            } else {
+                let notice = protocol_notice.lock().ok().and_then(|g| g.clone());
+                ui_shell::render_settings_page(&cfg, notice.as_deref())
+            };
             Response::builder()
                 .header("Content-Type", "text/html; charset=utf-8")
-                .body(std::borrow::Cow::Owned(html.into_bytes()))
-                .unwrap()
+                .body(Cow::Owned(html.into_bytes()))
+                .unwrap_or_else(|_| Response::new(Cow::Owned(Vec::new())))
         })
         .with_ipc_handler(move |request| {
             let Ok(msg) = serde_json::from_str::<IpcMessage>(request.body()) else {
@@ -179,12 +214,13 @@ fn main() {
                 _ => {}
             }
         })
-        .with_url(&initial_url);
+        .with_url("watchroom://localhost/boot");
 
     #[cfg(not(target_os = "linux"))]
-    let webview = builder
-        .build(&window)
-        .expect("Failed to initialize WatchRoom WebView");
+    let webview = builder.build(&window).unwrap_or_else(|err| {
+        eprintln!("Failed to initialize WatchRoom WebView: {err}");
+        std::process::exit(1);
+    });
 
     #[cfg(target_os = "linux")]
     let webview = {
@@ -193,10 +229,20 @@ fn main() {
         let vbox = window
             .default_vbox()
             .expect("Expected GTK vbox container on Linux");
-        builder
-            .build_gtk(vbox)
-            .expect("Failed to initialize WatchRoom WebView on Linux")
+        builder.build_gtk(vbox).unwrap_or_else(|err| {
+            eprintln!("Failed to initialize WatchRoom WebView on Linux: {err}");
+            std::process::exit(1);
+        })
     };
+
+    // Probe initial server health off the UI thread so the desktop window renders immediately.
+    let boot_proxy = proxy.clone();
+    std::thread::spawn(move || {
+        let result = probe_server_health(&boot_server_url);
+        let _ = boot_proxy.send_event(UserEvent::BootHealthChecked(result));
+    });
+
+    let mut boot_pending = true;
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -209,19 +255,43 @@ fn main() {
                 *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(user_event) => match user_event {
+                UserEvent::BootHealthChecked(res) => {
+                    if !boot_pending {
+                        return;
+                    }
+                    boot_pending = false;
+                    if res.ok {
+                        if let Ok(cfg) = shared_config.lock() {
+                            let target = build_room_url(&cfg.server_url, &cfg.last_room_id);
+                            let _ = webview.load_url(&target);
+                        }
+                    } else {
+                        let notice = format!(
+                            "Could not reach {} ({}). Update your server URL or retry.",
+                            res.normalized_url, res.message
+                        );
+                        if let Ok(mut guard) = shared_notice.lock() {
+                            *guard = Some(notice);
+                        }
+                        let _ = webview.load_url("watchroom://localhost/settings?offline=1");
+                    }
+                }
                 UserEvent::OpenSettings(notice) => {
+                    boot_pending = false;
                     if let Ok(mut guard) = shared_notice.lock() {
                         *guard = notice;
                     }
                     let _ = webview.load_url("watchroom://localhost/settings");
                 }
                 UserEvent::ReloadRoom => {
+                    boot_pending = false;
                     if let Ok(cfg) = shared_config.lock() {
                         let target = build_room_url(&cfg.server_url, &cfg.last_room_id);
                         let _ = webview.load_url(&target);
                     }
                 }
                 UserEvent::ResetDefaultServer => {
+                    boot_pending = false;
                     let next_cfg = AppConfig {
                         server_url: DEFAULT_LIVE_SERVER_URL.to_string(),
                         last_room_id: shared_config
@@ -238,11 +308,13 @@ fn main() {
                 }
                 UserEvent::HealthChecked(res) => {
                     if let Ok(json) = serde_json::to_string(&res) {
-                        let script = format!("window.__wrHealthResult && window.__wrHealthResult({json});");
+                        let script =
+                            format!("window.__wrHealthResult && window.__wrHealthResult({json});");
                         let _ = webview.evaluate_script(&script);
                     }
                 }
                 UserEvent::SaveAndLaunch { server_url, room_id } => {
+                    boot_pending = false;
                     if let Some(normalized) = normalize_server_url(&server_url) {
                         let next_cfg = AppConfig {
                             server_url: normalized,

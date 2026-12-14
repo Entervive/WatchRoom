@@ -73,7 +73,7 @@ jobs:
 
   desktop-linux:
     name: Build Linux Desktop (Rust)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -97,17 +97,51 @@ jobs:
           cargo test
           cargo build --release
 
-      - name: Package Linux binary
+      - name: Package Linux tarball and .deb
         run: |
           mkdir -p dist-artifacts/linux-staging
-          cp native/desktop-rust/target/release/watchroom-desktop dist-artifacts/linux-staging/watchroom-desktop
-          tar -czf dist-artifacts/WatchRoom-linux-x86_64.tar.gz -C dist-artifacts/linux-staging watchroom-desktop
+          install -m 755 native/desktop-rust/target/release/watchroom-desktop dist-artifacts/linux-staging/watchroom-desktop
+          install -m 755 native/desktop-rust/linux/watchroom.sh dist-artifacts/linux-staging/watchroom.sh
+          install -m 755 native/desktop-rust/linux/install.sh dist-artifacts/linux-staging/install.sh
+          install -m 644 native/desktop-rust/linux/WatchRoom.desktop dist-artifacts/linux-staging/WatchRoom.desktop
+          install -m 644 native/desktop-rust/assets/icon.png dist-artifacts/linux-staging/watchroom.png
+          tar -czf dist-artifacts/WatchRoom-linux-x86_64.tar.gz -C dist-artifacts/linux-staging .
 
-      - name: Upload Linux binary artifact
+          PKG_DIR="dist-artifacts/deb-pkg"
+          mkdir -p "$PKG_DIR/DEBIAN" \
+            "$PKG_DIR/usr/bin" \
+            "$PKG_DIR/usr/share/applications" \
+            "$PKG_DIR/usr/share/icons/hicolor/256x256/apps" \
+            "$PKG_DIR/usr/share/icons/hicolor/512x512/apps"
+
+          install -m 755 native/desktop-rust/target/release/watchroom-desktop "$PKG_DIR/usr/bin/watchroom-desktop"
+          install -m 644 native/desktop-rust/linux/WatchRoom.desktop "$PKG_DIR/usr/share/applications/WatchRoom.desktop"
+          install -m 644 native/desktop-rust/assets/icon.png "$PKG_DIR/usr/share/icons/hicolor/256x256/apps/watchroom.png"
+          install -m 644 native/desktop-rust/assets/icon-512.png "$PKG_DIR/usr/share/icons/hicolor/512x512/apps/watchroom.png"
+
+          cat > "$PKG_DIR/DEBIAN/control" <<'EOF'
+          Package: watchroom
+          Version: 1.0.0
+          Section: video
+          Priority: optional
+          Architecture: amd64
+          Maintainer: WatchRoom
+          Depends: libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1 | libappindicator3-1
+          Description: Synchronized YouTube watch parties desktop client
+           WatchRoom lets friends watch YouTube videos together in real time with
+           WebSocket drift correction, shared queues, chat, and emoji reactions.
+          EOF
+
+          chmod 755 "$PKG_DIR/DEBIAN"
+          dpkg-deb --build --root-owner-group "$PKG_DIR" dist-artifacts/WatchRoom-linux-amd64.deb
+
+      - name: Upload Linux desktop artifacts
         uses: actions/upload-artifact@v4
         with:
           name: WatchRoom-Linux-x86_64
-          path: dist-artifacts/WatchRoom-linux-x86_64.tar.gz
+          path: |
+            dist-artifacts/WatchRoom-linux-x86_64.tar.gz
+            dist-artifacts/WatchRoom-linux-amd64.deb
 
   desktop-windows:
     name: Build Windows Desktop (.exe)
@@ -292,7 +326,7 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: [web-and-server, android-apk, desktop-linux, desktop-windows, apple-macos-ios]
-    if: github.event_name != 'pull_request'
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -303,12 +337,47 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'WatchRoom Latest Build' }}
-          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-          target_commitish: ${{ github.sha }}
-          generate_release_notes: true
-          files: release-assets/*
+      - name: Verify staged release files
+        run: ls -lh release-assets
+
+      - name: Publish or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${{ github.ref_name }}"
+            TITLE="${{ github.ref_name }}"
+            IS_TAG="true"
+          else
+            TAG="latest"
+            TITLE="WatchRoom Latest Build"
+            IS_TAG="false"
+          fi
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            if [[ "$IS_TAG" == "false" ]]; then
+              gh api -X PATCH "repos/${{ github.repository }}/git/refs/tags/${TAG}" \
+                -f sha="${{ github.sha }}" -F force=true || true
+            fi
+            gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
+            gh release edit "$TAG" --title "$TITLE" --repo "${{ github.repository }}" \
+              --notes "Automated WatchRoom build for commit ${GITHUB_SHA::7}."
+          else
+            if [[ "$IS_TAG" == "false" ]]; then
+              gh release create "$TAG" release-assets/* \
+                --repo "${{ github.repository }}" \
+                --target "${{ github.sha }}" \
+                --title "$TITLE" \
+                --prerelease \
+                --latest=false \
+                --notes "Automated WatchRoom build for commit ${GITHUB_SHA::7}."
+            else
+              gh release create "$TAG" release-assets/* \
+                --repo "${{ github.repository }}" \
+                --target "${{ github.sha }}" \
+                --title "$TITLE" \
+                --latest \
+                --generate-notes
+            fi
+          fi
